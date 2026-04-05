@@ -1,0 +1,429 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../app/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Company {
+  id                   String    @id @default(cuid())
+  name                 String
+  fiscalYearStartMonth Int       @default(4) @map("fiscal_year_start_month")
+  createdAt            DateTime  @default(now()) @map("created_at")
+
+  fiscalYears      FiscalYear[]
+  departments      Department[]
+  accounts         Account[]
+  users            User[]
+  budgets          Budget[]
+  actuals          Actual[]
+  importBatches    ImportBatch[]
+  importTemplates  ImportTemplate[]
+  snapshots        Snapshot[]
+  cashTransactions CashTransaction[]
+  cashSetting      CashSetting?
+  auditLogs        AuditLog[]
+  forecasts        Forecast[]
+
+  @@map("companies")
+}
+
+model FiscalYear {
+  id        String   @id @default(cuid())
+  companyId String   @map("company_id")
+  year      Int
+  startDate DateTime @map("start_date")
+  endDate   DateTime @map("end_date")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  company Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  budgets Budget[]
+
+  @@unique([companyId, year])
+  @@map("fiscal_years")
+}
+
+model Department {
+  id        String   @id @default(cuid())
+  companyId String   @map("company_id")
+  code      String
+  name      String
+  parentId  String?  @map("parent_id")
+  isActive  Boolean  @default(true) @map("is_active")
+  sortOrder Int      @default(0) @map("sort_order")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  company          Company           @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  parent           Department?       @relation("DepartmentHierarchy", fields: [parentId], references: [id])
+  children         Department[]      @relation("DepartmentHierarchy")
+  users            User[]
+  budgetDetails    BudgetDetail[]
+  budgetItems      BudgetItem[]
+  actuals          Actual[]
+  snapshotDetails  SnapshotDetail[]
+  cashTransactions CashTransaction[]
+  forecasts        Forecast[]
+
+  @@unique([companyId, code])
+  @@map("departments")
+}
+
+model Account {
+  id        String          @id @default(cuid())
+  companyId String          @map("company_id")
+  code      String
+  name      String
+  category  AccountCategory
+  parentId  String?         @map("parent_id")
+  isActive  Boolean         @default(true) @map("is_active")
+  sortOrder Int             @default(0) @map("sort_order")
+  createdAt DateTime        @default(now()) @map("created_at")
+  updatedAt DateTime        @updatedAt @map("updated_at")
+
+  company         Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  parent          Account?         @relation("AccountHierarchy", fields: [parentId], references: [id])
+  children        Account[]        @relation("AccountHierarchy")
+  budgetDetails   BudgetDetail[]
+  budgetItems     BudgetItem[]
+  actuals         Actual[]
+  snapshotDetails SnapshotDetail[]
+  forecasts       Forecast[]
+
+  @@unique([companyId, code])
+  @@map("accounts")
+}
+
+enum AccountCategory {
+  REVENUE
+  EXPENSE
+  ASSET
+  LIABILITY
+
+  @@map("account_category")
+}
+
+model User {
+  id           String   @id @default(cuid())
+  companyId    String   @map("company_id")
+  email        String   @unique
+  passwordHash String   @map("password_hash")
+  name         String
+  role         UserRole @default(VIEWER)
+  departmentId String?  @map("department_id")
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  company         Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  department      Department?  @relation(fields: [departmentId], references: [id])
+  approvedBudgets  Budget[]     @relation("BudgetApprover")
+  importBatches    ImportBatch[]
+  closedSnapshots  Snapshot[]   @relation("SnapshotCloser")
+  auditLogs        AuditLog[]
+  createdForecasts Forecast[]   @relation("ForecastCreator")
+
+  @@map("users")
+}
+
+enum UserRole {
+  ADMIN
+  DEPT_MANAGER
+  VIEWER
+
+  @@map("user_role")
+}
+
+model Budget {
+  id           String       @id @default(cuid())
+  companyId    String       @map("company_id")
+  fiscalYearId String       @map("fiscal_year_id")
+  budgetNumber String       @unique @map("budget_number")
+  versionLabel String       @map("version_label")
+  status       BudgetStatus @default(DRAFT)
+  createdAt    DateTime     @default(now()) @map("created_at")
+  approvedAt   DateTime?    @map("approved_at")
+  approvedBy   String?      @map("approved_by")
+
+  company    Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  fiscalYear FiscalYear     @relation(fields: [fiscalYearId], references: [id])
+  approver   User?          @relation("BudgetApprover", fields: [approvedBy], references: [id])
+  details    BudgetDetail[]
+  items      BudgetItem[]
+  snapshots  Snapshot[]
+  forecasts  Forecast[]
+
+  @@map("budgets")
+}
+
+enum BudgetStatus {
+  DRAFT
+  ACTIVE
+  ARCHIVED
+
+  @@map("budget_status")
+}
+
+model BudgetDetail {
+  id           String   @id @default(cuid())
+  budgetId     String   @map("budget_id")
+  departmentId String   @map("department_id")
+  accountId    String   @map("account_id")
+  yearMonth    String   @map("year_month")
+  amount       Decimal  @db.Decimal(15, 2)
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  budget     Budget     @relation(fields: [budgetId], references: [id], onDelete: Cascade)
+  department Department @relation(fields: [departmentId], references: [id])
+  account    Account    @relation(fields: [accountId], references: [id])
+
+  @@unique([budgetId, departmentId, accountId, yearMonth])
+  @@index([budgetId])
+  @@index([budgetId, departmentId])
+  @@map("budget_details")
+}
+
+model Actual {
+  id            String   @id @default(cuid())
+  companyId     String   @map("company_id")
+  departmentId  String   @map("department_id")
+  accountId     String   @map("account_id")
+  yearMonth     String   @map("year_month")
+  amount        Decimal  @db.Decimal(15, 2)
+  importBatchId String?  @map("import_batch_id")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  company     Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  department  Department   @relation(fields: [departmentId], references: [id])
+  account     Account      @relation(fields: [accountId], references: [id])
+  importBatch ImportBatch? @relation(fields: [importBatchId], references: [id])
+
+  @@unique([companyId, departmentId, accountId, yearMonth])
+  @@index([companyId, yearMonth])
+  @@index([companyId, departmentId, yearMonth])
+  @@map("actuals")
+}
+
+model ImportBatch {
+  id         String       @id @default(cuid())
+  companyId  String       @map("company_id")
+  fileName   String       @map("file_name")
+  importedBy String       @map("imported_by")
+  importedAt DateTime     @default(now()) @map("imported_at")
+  rowCount   Int          @map("row_count")
+  status     ImportStatus
+
+  company  Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  importer User     @relation(fields: [importedBy], references: [id])
+  actuals  Actual[]
+
+  @@map("import_batches")
+}
+
+enum ImportStatus {
+  SUCCESS
+  PARTIAL
+  ERROR
+
+  @@map("import_status")
+}
+
+model ImportTemplate {
+  id            String   @id @default(cuid())
+  companyId     String   @map("company_id")
+  name          String
+  columnMapping Json     @map("column_mapping")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@map("import_templates")
+}
+
+model Snapshot {
+  id        String         @id @default(cuid())
+  companyId String         @map("company_id")
+  yearMonth String         @map("year_month")
+  budgetId  String         @map("budget_id")
+  closedAt  DateTime?      @map("closed_at")
+  closedBy  String?        @map("closed_by")
+  status    SnapshotStatus @default(CLOSED)
+  createdAt DateTime       @default(now()) @map("created_at")
+
+  company Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  budget  Budget           @relation(fields: [budgetId], references: [id])
+  closer  User?            @relation("SnapshotCloser", fields: [closedBy], references: [id])
+  details SnapshotDetail[]
+
+  @@unique([companyId, yearMonth])
+  @@map("snapshots")
+}
+
+enum SnapshotStatus {
+  CLOSED
+  REOPENED
+
+  @@map("snapshot_status")
+}
+
+model SnapshotDetail {
+  id                  String   @id @default(cuid())
+  snapshotId          String   @map("snapshot_id")
+  departmentId        String   @map("department_id")
+  accountId           String   @map("account_id")
+  yearMonth           String   @map("year_month")
+  budgetAmount        Decimal  @db.Decimal(15, 2) @map("budget_amount")
+  actualAmount        Decimal  @db.Decimal(15, 2) @map("actual_amount")
+  forecastAmount      Decimal  @db.Decimal(15, 2) @map("forecast_amount")
+  variance            Decimal  @db.Decimal(15, 2)                          // budget - actual
+  forecastVariance    Decimal  @db.Decimal(15, 2) @map("forecast_variance") // budget - forecast
+  prevBudgetAmount    Decimal? @db.Decimal(15, 2) @map("prev_budget_amount")
+  prevActualAmount    Decimal? @db.Decimal(15, 2) @map("prev_actual_amount")
+  prevForecastAmount  Decimal? @db.Decimal(15, 2) @map("prev_forecast_amount")
+
+  snapshot   Snapshot   @relation(fields: [snapshotId], references: [id], onDelete: Cascade)
+  department Department @relation(fields: [departmentId], references: [id])
+  account    Account    @relation(fields: [accountId], references: [id])
+
+  @@unique([snapshotId, departmentId, accountId, yearMonth])
+  @@index([snapshotId])
+  @@index([snapshotId, accountId])
+  @@map("snapshot_details")
+}
+
+model CashTransaction {
+  id           String     @id @default(cuid())
+  companyId    String     @map("company_id")
+  date         DateTime   @db.Date
+  amount       Decimal    @db.Decimal(15, 2) // 正 = 入金, 負 = 出金
+  category     String
+  cfSection    CfSection? @map("cf_section")
+  departmentId String?    @map("department_id")
+  description  String?
+  createdAt    DateTime   @default(now()) @map("created_at")
+  updatedAt    DateTime   @updatedAt       @map("updated_at")
+
+  company    Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  department Department? @relation(fields: [departmentId], references: [id])
+
+  @@index([companyId, date])
+  @@index([companyId, cfSection])
+  @@map("cash_transactions")
+}
+
+enum CfSection {
+  OPERATING   // 営業活動
+  INVESTING   // 投資活動
+  FINANCING   // 財務活動
+
+  @@map("cf_section")
+}
+
+model CashSetting {
+  id             String   @id @default(cuid())
+  companyId      String   @unique @map("company_id")
+  openingBalance Decimal  @default(0) @db.Decimal(15, 2) @map("opening_balance") // 期首残高
+  alertThreshold Decimal  @default(0) @db.Decimal(15, 2) @map("alert_threshold") // 資金ショート警告閾値
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@map("cash_settings")
+}
+
+model AuditLog {
+  id          String   @id @default(cuid())
+  companyId   String   @map("company_id")
+  userId      String   @map("user_id")
+  action      String
+  targetTable String   @map("target_table")
+  targetId    String   @map("target_id")
+  details     Json?
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id])
+
+  @@map("audit_logs")
+}
+
+// ── 予算案件明細（BudgetItem系） ──────────────────────────
+
+model BudgetItem {
+  id           String   @id @default(cuid())
+  budgetId     String   @map("budget_id")
+  departmentId String   @map("department_id")
+  accountId    String   @map("account_id")
+  description  String?                    // 案件内容
+  vendor       String?                    // 取引先
+  assignedTo   String?  @map("assigned_to")  // 予算担当者
+  note1        String?                    // 特記事項1
+  note2        String?                    // 特記事項2
+  sortOrder    Int      @default(0)  @map("sort_order")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt        @map("updated_at")
+
+  budget       Budget              @relation(fields: [budgetId], references: [id], onDelete: Cascade)
+  department   Department          @relation(fields: [departmentId], references: [id])
+  account      Account             @relation(fields: [accountId], references: [id])
+  monthAmounts BudgetItemMonth[]
+  approvalRefs BudgetApprovalRef[]
+
+  @@map("budget_items")
+}
+
+model BudgetItemMonth {
+  id           String   @id @default(cuid())
+  budgetItemId String   @map("budget_item_id")
+  yearMonth    String   @map("year_month")
+  amount       Decimal  @default(0) @db.Decimal(15, 2)
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt        @map("updated_at")
+
+  budgetItem BudgetItem @relation(fields: [budgetItemId], references: [id], onDelete: Cascade)
+
+  @@unique([budgetItemId, yearMonth])
+  @@map("budget_item_months")
+}
+
+model BudgetApprovalRef {
+  id           String   @id @default(cuid())
+  budgetItemId String   @map("budget_item_id")
+  refNumber    String   @map("ref_number")   // 稟議番号
+  url          String?                        // 他システムへのリンク
+  sortOrder    Int      @default(0) @map("sort_order")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  budgetItem BudgetItem @relation(fields: [budgetItemId], references: [id], onDelete: Cascade)
+
+  @@map("budget_approval_refs")
+}
+
+model Forecast {
+  id           String   @id @default(cuid())
+  companyId    String   @map("company_id")
+  budgetId     String   @map("budget_id")
+  departmentId String   @map("department_id")
+  accountId    String   @map("account_id")
+  yearMonth    String   @map("year_month")
+  amount       Decimal  @db.Decimal(15, 2)
+  createdBy    String   @map("created_by")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  company    Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  budget     Budget     @relation(fields: [budgetId], references: [id], onDelete: Cascade)
+  department Department @relation(fields: [departmentId], references: [id])
+  account    Account    @relation(fields: [accountId], references: [id])
+  creator    User       @relation("ForecastCreator", fields: [createdBy], references: [id])
+
+  @@unique([companyId, budgetId, departmentId, accountId, yearMonth])
+  @@index([companyId, budgetId, yearMonth])
+  @@map("forecasts")
+}
+

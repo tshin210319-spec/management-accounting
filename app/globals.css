@@ -24,3 +24,43 @@ body {
   color: var(--foreground);
   font-family: Arial, Helvetica, sans-serif;
 }
+
+/* ── 印刷・PDF出力スタイル ──────────────────────────────── */
+@media print {
+  /* サイドバー・ヘッダー・操作ボタンを非表示 */
+  aside,
+  header,
+  [data-print="hide"],
+  .no-print {
+    display: none !important;
+  }
+
+  /* メインコンテンツを全幅に */
+  main {
+    padding: 0 !important;
+    overflow: visible !important;
+  }
+
+  body, html {
+    height: auto !important;
+    overflow: visible !important;
+    background: white !important;
+  }
+
+  /* 印刷エリアを全幅に */
+  [data-print="content"] {
+    width: 100% !important;
+    max-width: none !important;
+  }
+
+  /* テーブルの改ページ制御 */
+  table { page-break-inside: auto; }
+  tr    { page-break-inside: avoid; page-break-after: auto; }
+  thead { display: table-header-group; }
+
+  /* グラフ・Recharts */
+  .recharts-wrapper,
+  .recharts-surface {
+    page-break-inside: avoid;
+  }
+}
